@@ -5,6 +5,15 @@ import java.io.OutputStreamWriter;
 
 public class Main {
 
+	enum TaskState {
+		Prefill_Pre,
+		Prefill_Proc,
+		Prefill_Post,
+		Decode_Pre,
+		Decode_Proc,
+		Decode_Post,
+	}
+	
 	public static void main(String[] args) throws Exception {
 		BufferedReader in = new BufferedReader(new InputStreamReader(System.in), 200000 * 20);
 		BufferedWriter out = new BufferedWriter(new OutputStreamWriter(System.out), 50000000);
@@ -45,7 +54,82 @@ public class Main {
 			double decode_post = Double.parseDouble(line[6]); //ms
 		}
 		
+		String timestamp = in.readLine(); //printed with 9 decimal places
+		int activeRequest = -1;
+		boolean finished = true;
+		int maxRequestId = -1;
+		int[] l_in = new int[2000]; //max 2000 requests
 		
+		while (!timestamp.equals("END")) {
+			Integer eventCount = Integer.parseInt(in.readLine());
+			
+			TaskState readyFor = null;
+			
+			for (int i=0; i<eventCount; i++) {
+				line = in.readLine().split(" ");
+				if (line[0].equals("ARR")) {
+					//readyFor = TaskState.Prefill_Pre;
+					int requestId = Integer.parseInt(line[1]);
+					maxRequestId = Math.max(maxRequestId, requestId);
+					l_in[requestId] = Integer.parseInt(line[2]); //1<=l_in[i]<=4096
+				} else if (line[0].equals("TDN")) {
+					if (line[2].equals("P") && line[3].equals("POST")) {
+						readyFor = TaskState.Decode_Pre;
+					} else if (line[2].equals("D") && line[3].equals("POST")) {
+						readyFor = TaskState.Decode_Pre;
+					}
+				} else if (line[0].equals("XDN")) {
+					if (line[1].equals("UP") && line[4].equals("PRE")) {
+						readyFor = TaskState.Prefill_Proc;
+					} else if (line[1].equals("DOWN") && line[4].equals("PRE")) {
+						readyFor = TaskState.Prefill_Post;
+					} else if (line[1].equals("UP") && line[4].equals("DEC")) {
+						readyFor = TaskState.Decode_Proc;
+					} else if (line[1].equals("DOWN") && line[4].equals("DEC")) {
+						readyFor = TaskState.Decode_Post;
+					}
+				} else if (line[0].equals("FIN")) {
+					finished = true;
+				}
+			}
+			
+			if (finished) {
+				readyFor = null;
+				if (maxRequestId > activeRequest) {
+					activeRequest++;
+					finished = false;
+					readyFor = TaskState.Prefill_Pre;
+				}
+			}
+			
+			if (readyFor == null) {
+				out.write("0\n");
+				out.flush();
+				timestamp = in.readLine();
+				continue;
+			}
+			
+			out.write("1\n");
+			if (readyFor.equals(TaskState.Prefill_Pre)) {
+				//TODO: use string interpolation to speedup
+				out.write("E P PRE 0 " + activeRequest + "\n");
+			} else if (readyFor.equals(TaskState.Prefill_Proc)) {
+				out.write("C0 P PROC 0 " + num_layers + " 0 " + activeRequest + "\n");
+			} else if (readyFor.equals(TaskState.Prefill_Post)) {
+				out.write("E P POST 0 " + activeRequest + "\n");
+			} else if (readyFor.equals(TaskState.Decode_Pre)) {
+				//why negative 1 is here
+				out.write("E D PRE -1 1 " + activeRequest + "\n");
+			} else if (readyFor.equals(TaskState.Decode_Proc)) {
+				out.write("C0 D PROC 0 1 " + activeRequest + "\n");
+			} else if (readyFor.equals(TaskState.Decode_Post)) {
+				//why negative 1 is here
+				out.write("E D POST -1 1 " + activeRequest + "\n");
+			}
+			out.flush();
+			
+			timestamp = in.readLine(); //printed with 9 decimal places
+		}
 		
 		in.close();
 		out.close();
