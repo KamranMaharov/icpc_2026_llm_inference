@@ -30,7 +30,20 @@ public class Main {
 		double w_tp = Double.parseDouble(line[5]);
 		double w_c = Double.parseDouble(line[6]);
 		
+		int N = Integer.parseInt(in.readLine()); //2<=N<=4096
 		
+		for (int i=0; i<N; i++) {
+			line = in.readLine().split(" ");
+			
+			int batch_size = Integer.parseInt(line[0]); //1<=batch_size<=4096
+			// a missing value is -1
+			double prefill_pre = Double.parseDouble(line[1]); //ms
+			double prefill_proc = Double.parseDouble(line[2]); //ms
+			double prefill_post = Double.parseDouble(line[3]); //ms
+			double decode_pre = Double.parseDouble(line[4]); //ms
+			double decode_proc = Double.parseDouble(line[5]); //ms
+			double decode_post = Double.parseDouble(line[6]); //ms
+		}
 		
 		
 		
