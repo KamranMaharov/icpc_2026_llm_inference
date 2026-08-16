@@ -46,12 +46,12 @@ public class Main {
 			
 			int batch_size = Integer.parseInt(line[0]); //1<=batch_size<=4096
 			// a missing value is -1
-			double prefill_pre = Double.parseDouble(line[1]); //ms
-			double prefill_proc = Double.parseDouble(line[2]); //ms
-			double prefill_post = Double.parseDouble(line[3]); //ms
-			double decode_pre = Double.parseDouble(line[4]); //ms
-			double decode_proc = Double.parseDouble(line[5]); //ms
-			double decode_post = Double.parseDouble(line[6]); //ms
+			double prefill_pre = Double.parseDouble(line[1]); //ms, 0.001<=val<=pow(10,4)
+			double prefill_proc = Double.parseDouble(line[2]); //ms 0.001<=val<=pow(10,4)
+			double prefill_post = Double.parseDouble(line[3]); //ms 0.001<=val<=pow(10,4)
+			double decode_pre = Double.parseDouble(line[4]); //ms 0.001<=val<=pow(10,4)
+			double decode_proc = Double.parseDouble(line[5]); //ms 0.001<=val<=pow(10,4)
+			double decode_post = Double.parseDouble(line[6]); //ms 0.001<=val<=pow(10,4)
 		}
 		
 		String timestamp = in.readLine(); //printed with 9 decimal places
@@ -60,6 +60,7 @@ public class Main {
 		int maxRequestId = -1;
 		int[] l_in = new int[2000]; //max 2000 requests
 		
+		//0<=timestamp<=pow(10,9), in ms, nondecreasing
 		while (!timestamp.equals("END")) {
 			Integer eventCount = Integer.parseInt(in.readLine());
 			
