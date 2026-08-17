@@ -1,16 +1,18 @@
 #include <iostream>
+#include <deque>
 #include <vector>
 #include <string>
 #include <algorithm>
 #include <cmath>
 
 enum class TaskState {
-    Prefill_Pre,
+    Prefill_Pre = 0,
     Prefill_Proc,
     Prefill_Post,
     Decode_Pre,
     Decode_Proc,
     Decode_Post,
+    Done,
 };
 
 class FastScanner {
@@ -138,25 +140,30 @@ int main() {
         double decode_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
     }
 
+    std::vector<std::deque<int>> cloud(K);
+    std::vector<bool> cloud_idle(K, true);
+
+    std::deque<int> edge;
+    bool edge_idle = true;
+
     double timestamp = in.nextDouble(); //printed with 9 decimal places
-    int activeRequest = -1;
-    bool finished = true;
-    int maxRequestId = -1;
+
+    int route_remote = 0;
+    std::vector<TaskState> request_state(2000);
+    std::vector<int> assigned_remote(2000);
     std::vector<int> l_in(2000, 0); //max 2000 requests
 
     //0<=timestamp<=pow(10,9), in ms, nondecreasing
     while (timestamp >= -0.00001) {
         int eventCount = in.nextInt();
-        bool hasReadyFor = false;
-        TaskState readyFor;
 
-        for (int i=0; i<eventCount; i++) {
+        for (int event_i=0; event_i<eventCount; event_i++) {
             std::string eventType = in.nextString();
             if (eventType[0] == 'A') {
-                //readyFor = TaskState.Prefill_Pre;
                 int requestId = in.nextInt();
-                maxRequestId = std::max(maxRequestId, requestId);
+                edge.push_back(requestId);
                 l_in[requestId] = in.nextInt(); //1<=l_in[i]<=4096
+                request_state[requestId] = TaskState::Prefill_Pre;
             } else if (eventType[0] == 'T') {
                 std::string server = in.nextString();
                 std::string inference_stage = in.nextString();
@@ -166,16 +173,20 @@ int main() {
                     if (step_type[2] == 'E') { //PRE
                         int remote = in.nextInt();
                         int rid = in.nextInt();
+                        edge_idle = true;
                     } else if (step_type[2] == 'O') { //PROC
                         int ls = in.nextInt();
                         int le = in.nextInt();
+                        //is this remote same as std::string server above
                         int remote = in.nextInt();
                         int rid = in.nextInt();
+                        cloud_idle[remote] = true;
                     } else if (step_type[2] == 'S') { //POST
                         int remote = in.nextInt();
                         int rid = in.nextInt();
-                        readyFor = TaskState::Decode_Pre;
-                        hasReadyFor = true;
+                        edge_idle = true;
+                        edge.push_back(rid);
+                        request_state[rid] = TaskState::Decode_Pre;
                     }
                 } else {
                     //decode
@@ -185,20 +196,25 @@ int main() {
                         for (int rid=0; rid<m; rid++) {
                             temp = in.nextInt();//read request id
                         }
+                        edge_idle = true;
                     } else if (step_type[2] == 'O') { //PROC
                         int remote = in.nextInt();
                         int m = in.nextInt();
                         for (int rid=0; rid<m; rid++) {
                             int temp = in.nextInt();//read request id
                         }
+                        cloud_idle[remote] = true;
                     } else if (step_type[2] == 'S') { //POST
                         int temp = in.nextInt(); //read constant -1
                         int m = in.nextInt();
                         for (int rid=0; rid<m; rid++) {
-                            temp = in.nextInt();//read request id
+                            int request_id = in.nextInt();//read request id
+                            if (request_state[request_id] != TaskState::Done) {
+                                edge.push_back(request_id);
+                                request_state[request_id] = TaskState::Decode_Pre;
+                            }
                         }
-                        readyFor = TaskState::Decode_Pre;
-                        hasReadyFor = true;
+                        edge_idle = true;
                     }
                 }
                 double dur; dur = in.nextDouble();
@@ -209,80 +225,123 @@ int main() {
                 std::string inference_stage = in.nextString();
                 int m = in.nextInt();
                 for (int rid=0; rid<m; rid++) {
-                    int temp = in.nextInt(); //read request id
+                    int request_id = in.nextInt(); //read request id
+
+                    if (direction[0] == 'U') {
+                        //UP
+                        if (inference_stage[0] == 'P') {
+                            if (m != 1) {
+                                throw std::runtime_error("get out!!!");
+                            }
+                            request_state[request_id] = TaskState::Prefill_Proc;
+                            cloud[remote].push_back(request_id);
+                        }
+                        if (inference_stage[0] == 'D') {
+                            if (m != 1) {
+                                throw std::runtime_error("get out!!!");
+                            }
+                            request_state[request_id] = TaskState::Decode_Proc;
+                            cloud[remote].push_back(request_id);
+                        }
+                    } else {
+                        if (inference_stage[0] == 'P')
+                        {
+                            if (m != 1) {
+                                throw std::runtime_error("get out!!!");
+                            }
+                            request_state[request_id] = TaskState::Prefill_Post;
+                            edge.push_back(request_id);
+                        }
+                        if (inference_stage[0] == 'D')
+                        {
+                            if (m != 1) {
+                                throw std::runtime_error("get out!!!");
+                            }
+                            request_state[request_id] = TaskState::Decode_Post;
+                            edge.push_back(request_id);
+                        }
+                    }
+
                 }
-                if (direction[0] == 'U') {
-                    //UP
-                    if (inference_stage[0] == 'P') {
-                        readyFor = TaskState::Prefill_Proc;
-                        hasReadyFor = true;
-                    }
-                    if (inference_stage[0] == 'D') {
-                        readyFor = TaskState::Decode_Proc;
-                        hasReadyFor = true;
-                    }
-                } else {
-                    if (inference_stage[0] == 'P')
-                    {
-                        readyFor = TaskState::Prefill_Post;
-                        hasReadyFor = true;
-                    }
-                    if (inference_stage[0] == 'D')
-                    {
-                        readyFor = TaskState::Decode_Post;
-                        hasReadyFor = true;
-                    }
-                }
-            }
-            else if (eventType[0] == 'F')
-            {
-                finished = true;
+                
+            } else if (eventType[0] == 'F') {
                 int rid = in.nextInt();
+                request_state[rid] = TaskState::Done;
             }
         }
-        if (finished)
-        {
-            hasReadyFor = false;
-            if (maxRequestId > activeRequest)
-            {
-                activeRequest++;
-                finished = false;
-                readyFor = TaskState::Prefill_Pre;
-                hasReadyFor = true;
+
+        int assignments = 0;
+        if (edge_idle) {
+            while ((!edge.empty()) && request_state[edge[0]] == TaskState::Done) {
+                edge.pop_front();
+            }
+            if (!edge.empty()) {
+                assignments++;
             }
         }
-        if (!hasReadyFor)
-        {
+        for (int cid=0; cid<K; cid++) {
+            if (cloud_idle[cid] && (!cloud[cid].empty())) {
+                assignments++;
+            }
+        }
+
+        if (assignments == 0) {
             std::printf("0\n");
             std::fflush(stdout);
             timestamp = in.nextDouble();
             continue;
         }
-        std::printf("1\n");
-        if (readyFor == TaskState::Prefill_Pre)
-        { // TODO: use string interpolation to speedup
-            std::printf("E P PRE 0 %d\n", activeRequest);
+
+
+
+        std::printf("%d\n", assignments);
+        if (edge_idle && (!edge.empty())) {
+            int request_id = edge[0];
+            edge.pop_front();
+
+            if (request_state[request_id] == TaskState::Prefill_Proc || request_state[request_id] == TaskState::Decode_Proc) {
+                throw std::runtime_error("no way!!!");
+            }
+
+            if (request_state[request_id] == TaskState::Prefill_Pre) {
+                std::printf("E P PRE %d %d\n", route_remote, request_id);
+                assigned_remote[request_id] = route_remote;
+                route_remote = (route_remote + 1) % K;
+            } else if (request_state[request_id] == TaskState::Prefill_Post) {
+                std::printf("E P POST %d %d\n", assigned_remote[request_id], request_id);
+            } else if (request_state[request_id] == TaskState::Decode_Pre) {
+                // why negative 1 is here
+                std::printf("E D PRE -1 1 %d\n", request_id);
+            } else if (request_state[request_id] == TaskState::Decode_Post) {
+                std::printf("E D POST -1 1 %d\n", request_id);
+            }
+
+            
+            edge_idle = false;
         }
-        else if (readyFor == TaskState::Prefill_Proc)
-        {
-            std::printf("C0 P PROC 0 %d 0 %d\n", num_layers, activeRequest);
+
+
+        for (int cid=0; cid<K; cid++) {
+            if (cloud_idle[cid] && (!cloud[cid].empty())) {
+                int request_id = cloud[cid][0];
+                cloud[cid].pop_front();
+
+                if (request_state[request_id] != TaskState::Prefill_Proc && request_state[request_id] != TaskState::Decode_Proc) {
+                    throw std::runtime_error("no way!!!");
+                }
+
+                if (request_state[request_id] == TaskState::Prefill_Proc) {
+                    std::printf("C%d P PROC 0 %d %d %d\n", assigned_remote[request_id], num_layers, assigned_remote[request_id], request_id);
+                } else if (request_state[request_id] == TaskState::Decode_Proc) {
+                    std::printf("C%d D PROC %d 1 %d\n", assigned_remote[request_id], assigned_remote[request_id], request_id);
+                }
+
+
+                cloud_idle[cid] = false;
+            }
         }
-        else if (readyFor == TaskState::Prefill_Post)
-        {
-            std::printf("E P POST 0 %d\n", activeRequest);
-        }
-        else if (readyFor == TaskState::Decode_Pre)
-        { // why negative 1 is here
-            std::printf("E D PRE -1 1 %d\n", activeRequest);
-        }
-        else if (readyFor == TaskState::Decode_Proc)
-        {
-            std::printf("C0 D PROC 0 1 %d\n", activeRequest);
-        }
-        else if (readyFor == TaskState::Decode_Post)
-        { // why negative 1 is here
-            std::printf("E D POST -1 1 %d\n", activeRequest);
-        }
+
+
         std::fflush(stdout);
         timestamp = in.nextDouble(); // printed with 9 decimal places
     }
