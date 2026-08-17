@@ -1,5 +1,7 @@
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 
@@ -14,83 +16,230 @@ public class Main {
 		Decode_Post,
 	}
 	
+	
+	static class Scanner {
+		InputStream in;
+		byte[] bb = new byte[200000 * 19];
+		int i, n;
+		
+		Scanner(InputStream in) {
+			this.in = in;
+		}
+		
+		byte getc() {
+			if (i == n) {
+				i = n = 0;
+				try {
+					n = in.read(bb);
+				} catch (IOException e) {
+					// pass
+				}
+			}
+			if (i < n && bb[i] < 0) {
+				throw new RuntimeException("no way!!!");
+			}
+			return i < n ? bb[i++] : 0;
+		}
+		
+		int nextInt() {
+			byte c = 0;
+			while (c <= ' ') {
+				c = getc();
+			}
+			
+			StringBuilder sb = new StringBuilder();
+			while (c > ' ') {
+				sb.append((char)c);
+				c = getc();
+			}
+			
+			return Integer.parseInt(sb.toString());
+		}
+		
+		double nextDouble() {
+			byte c = 0;
+			while (c <= ' ') {
+				c = getc();
+			}
+			
+			StringBuilder sb = new StringBuilder();
+			while (c > ' ') {
+				sb.append((char)c);
+				c = getc();
+			}
+			
+			return Double.parseDouble(sb.toString());
+		}
+		
+		char[] nextString() {
+			byte c = 0;
+			while (c <= ' ') {
+				c = getc();
+			}
+			
+			StringBuilder sb = new StringBuilder();
+			while (c > ' ') {
+				sb.append((char)c);
+				c = getc();
+			}
+			
+			return sb.toString().toCharArray();
+		}
+		
+		double nextTimestamp() {
+			byte c = 0;
+			while (c <= ' ') {
+				c = getc();
+			}
+			
+			StringBuilder sb = new StringBuilder();
+			if ((char)c == 'E' || (char)c == 'e') {
+				byte c2 = getc();
+				if ((char)c2 == 'N' || (char) c2 == 'n') {
+					return -1;
+				}
+				sb.append((char)c);
+				c = c2;
+			}
+			
+			while (c > ' ') {
+				sb.append((char)c);
+				c = getc();
+			}
+			
+			return Double.parseDouble(sb.toString());
+		}
+		
+		
+	}
+	
 	public static void main(String[] args) throws Exception {
-		BufferedReader in = new BufferedReader(new InputStreamReader(System.in), 200000 * 20);
+		//BufferedReader in = new BufferedReader(new InputStreamReader(System.in), 200000 * 20);
+		Scanner in = new Scanner(System.in);
 		BufferedWriter out = new BufferedWriter(new OutputStreamWriter(System.out), 50000000);
 		
 		
 		
-		String[] line = in.readLine().split(" ");
 		// system parameters
-		int K = Integer.parseInt(line[0]); //1<=K<=8
-		double S = Double.parseDouble(line[1]); //1<=S<=10
-		double latency_in_ms = Double.parseDouble(line[2]); // 0.001≤latency_in_ms≤50
-		double bandwidth_gbps = Double.parseDouble(line[3]); // 0.001≤bandwidth_gbps≤100
-		int bytes_per_token = Integer.parseInt(line[4]); //1≤bytes_per_token≤pow(10,6)
-		int num_layers = Integer.parseInt(line[5]); //1<=num_layers<=64
+		int K = in.nextInt(); //1<=K<=8
+		double S = in.nextDouble(); //1<=S<=10
+		double latency_in_ms = in.nextDouble(); // 0.001≤latency_in_ms≤50
+		double bandwidth_gbps = in.nextDouble(); // 0.001≤bandwidth_gbps≤100
+		int bytes_per_token = in.nextInt(); //1≤bytes_per_token≤pow(10,6)
+		int num_layers = in.nextInt(); //1<=num_layers<=64
 		
-		line = in.readLine().split(" ");
 		// scoring parameters
-		double SLO1 = Double.parseDouble(line[0]); //TDR target  0.001≤SLO1≤pow(10,9)
-		double SLO2 = Double.parseDouble(line[1]); //TPOT target 0.001≤SLO2≤pow(10,9)
-		double tp_UB = Double.parseDouble(line[2]); //tp_UB>tp_base
-		double tp_base = Double.parseDouble(line[3]); //0<=tp_base<=pow(10,9)
-		double dist_base = Double.parseDouble(line[4]);  //0<=dist_base<=pow(10,9)
-		double w_tp = Double.parseDouble(line[5]);
-		double w_c = Double.parseDouble(line[6]);
+		double SLO1 = in.nextDouble(); //TDR target  0.001≤SLO1≤pow(10,9)
+		double SLO2 = in.nextDouble(); //TPOT target 0.001≤SLO2≤pow(10,9)
+		double tp_UB = in.nextDouble(); //tp_UB>tp_base
+		double tp_base = in.nextDouble(); //0<=tp_base<=pow(10,9)
+		double dist_base = in.nextDouble();  //0<=dist_base<=pow(10,9)
+		double w_tp = in.nextDouble();
+		double w_c = in.nextDouble();
 		
-		int N = Integer.parseInt(in.readLine()); //2<=N<=4096
+		int N = in.nextInt(); //2<=N<=4096
 		
 		for (int i=0; i<N; i++) {
-			line = in.readLine().split(" ");
-			
-			int batch_size = Integer.parseInt(line[0]); //1<=batch_size<=4096
+			int batch_size = in.nextInt(); //1<=batch_size<=4096
 			// a missing value is -1
-			double prefill_pre = Double.parseDouble(line[1]); //ms, 0.001<=val<=pow(10,4)
-			double prefill_proc = Double.parseDouble(line[2]); //ms 0.001<=val<=pow(10,4)
-			double prefill_post = Double.parseDouble(line[3]); //ms 0.001<=val<=pow(10,4)
-			double decode_pre = Double.parseDouble(line[4]); //ms 0.001<=val<=pow(10,4)
-			double decode_proc = Double.parseDouble(line[5]); //ms 0.001<=val<=pow(10,4)
-			double decode_post = Double.parseDouble(line[6]); //ms 0.001<=val<=pow(10,4)
+			double prefill_pre = in.nextDouble(); //ms, 0.001<=val<=pow(10,4)
+			double prefill_proc = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
+			double prefill_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
+			double decode_pre = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
+			double decode_proc = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
+			double decode_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
 		}
 		
-		String timestamp = in.readLine(); //printed with 9 decimal places
+		double timestamp = in.nextTimestamp(); //printed with 9 decimal places
 		int activeRequest = -1;
 		boolean finished = true;
 		int maxRequestId = -1;
 		int[] l_in = new int[2000]; //max 2000 requests
 		
 		//0<=timestamp<=pow(10,9), in ms, nondecreasing
-		while (!timestamp.equals("END")) {
-			Integer eventCount = Integer.parseInt(in.readLine());
+		while (timestamp >= -(1e-9)) {
+			int eventCount = in.nextInt();
 			
 			TaskState readyFor = null;
 			
 			for (int i=0; i<eventCount; i++) {
-				line = in.readLine().split(" ");
-				if (line[0].equals("ARR")) {
+				char[] eventType = in.nextString();
+				if (eventType[0] == 'A') {
 					//readyFor = TaskState.Prefill_Pre;
-					int requestId = Integer.parseInt(line[1]);
+					int requestId = in.nextInt();
 					maxRequestId = Math.max(maxRequestId, requestId);
-					l_in[requestId] = Integer.parseInt(line[2]); //1<=l_in[i]<=4096
-				} else if (line[0].equals("TDN")) {
-					if (line[2].equals("P") && line[3].equals("POST")) {
-						readyFor = TaskState.Decode_Pre;
-					} else if (line[2].equals("D") && line[3].equals("POST")) {
-						readyFor = TaskState.Decode_Pre;
+					l_in[requestId] = in.nextInt(); //1<=l_in[i]<=4096
+				} else if (eventType[0] == 'T') {
+					char[] server = in.nextString();
+					char inference_stage = in.nextString()[0];
+					char[] step_type = in.nextString();
+					
+					if (inference_stage == 'P') { //prefill
+						if (step_type[2] == 'E') { //PRE
+							int remote = in.nextInt();
+							int rid = in.nextInt();
+						} else if (step_type[2] == 'O') { //PROC
+							int ls = in.nextInt();
+							int le = in.nextInt();
+							int remote = in.nextInt();
+							int rid = in.nextInt();
+						} else if (step_type[2] == 'S') { //POST
+							int remote = in.nextInt();
+							int rid = in.nextInt();
+							readyFor = TaskState.Decode_Pre;
+						}
+					} else { //decode
+						if (step_type[2] == 'E') { //PRE
+							in.nextInt(); //read constant -1
+							int m = in.nextInt();
+							for (int rid=0; rid<m; rid++) {
+								in.nextInt();//read request id
+							}
+						} else if (step_type[2] == 'O') { //PROC
+							int remote = in.nextInt();
+							int m = in.nextInt();
+							for (int rid=0; rid<m; rid++) {
+								in.nextInt();//read request id
+							}
+						} else if (step_type[2] == 'S') { //POST
+							in.nextInt(); //read constant -1
+							int m = in.nextInt();
+							for (int rid=0; rid<m; rid++) {
+								in.nextInt();//read request id
+							}
+							readyFor = TaskState.Decode_Pre;
+						}
 					}
-				} else if (line[0].equals("XDN")) {
-					if (line[1].equals("UP") && line[4].equals("PRE")) {
-						readyFor = TaskState.Prefill_Proc;
-					} else if (line[1].equals("DOWN") && line[4].equals("PRE")) {
-						readyFor = TaskState.Prefill_Post;
-					} else if (line[1].equals("UP") && line[4].equals("DEC")) {
-						readyFor = TaskState.Decode_Proc;
-					} else if (line[1].equals("DOWN") && line[4].equals("DEC")) {
-						readyFor = TaskState.Decode_Post;
+					
+					double dur = in.nextDouble();
+					
+				} else if (eventType[0] == 'X') {
+					char direction = in.nextString()[0];
+					int remote = in.nextInt();
+					int size = in.nextInt();
+					char inference_stage = in.nextString()[0];
+					int m = in.nextInt();
+					for (int rid=0; rid<m; rid++) {
+						in.nextInt();//read request id
 					}
-				} else if (line[0].equals("FIN")) {
+					
+					if (direction == 'U') { //UP
+						if (inference_stage == 'P') {
+							readyFor = TaskState.Prefill_Proc;
+						} if (inference_stage == 'D') {
+							readyFor = TaskState.Decode_Proc;
+						}
+					} else {
+						if (inference_stage == 'P') {
+							readyFor = TaskState.Prefill_Post;
+						} if (inference_stage == 'D') {
+							readyFor = TaskState.Decode_Post;
+						}
+					}
+					
+				} else if (eventType[0] == 'F') {
 					finished = true;
+					int rid = in.nextInt();
 				}
 			}
 			
@@ -106,7 +255,7 @@ public class Main {
 			if (readyFor == null) {
 				out.write("0\n");
 				out.flush();
-				timestamp = in.readLine();
+				timestamp = in.nextTimestamp();
 				continue;
 			}
 			
@@ -129,10 +278,10 @@ public class Main {
 			}
 			out.flush();
 			
-			timestamp = in.readLine(); //printed with 9 decimal places
+			timestamp = in.nextTimestamp(); //printed with 9 decimal places
 		}
 		
-		in.close();
+		
 		out.close();
 	}
 
