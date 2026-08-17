@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Main {
 
@@ -36,49 +39,93 @@ public class Main {
 				}
 			}
 			if (i < n && bb[i] < 0) {
-				throw new RuntimeException("no way!!!");
+				//throw new RuntimeException("no way!!!");
 			}
 			return i < n ? bb[i++] : 0;
 		}
 		
 		int nextInt() {
 			byte c = 0;
-			while (c <= ' ') {
+			while (c >= 0 && c <= ' ') {
 				c = getc();
 			}
 			
-			StringBuilder sb = new StringBuilder();
-			while (c > ' ') {
-				sb.append((char)c);
+			List<Byte> bytes = new ArrayList<>();
+			int res = 0;
+			boolean negative = false;
+			if ((char)c == '-') {
+				bytes.add(c);
+				negative = true;
 				c = getc();
 			}
 			
-			return Integer.parseInt(sb.toString());
+			
+			while (c < 0 || c > ' ') {
+				bytes.add(c);
+				res = res * 10 + (c - '0');
+				c = getc();
+			}
+			
+			byte[] primitives = new byte[bytes.size()];
+	        for (int i = 0; i < bytes.size(); i++) {
+	            // Automatic unboxing from Byte object to primitive byte
+	            // Will throw NullPointerException if the list contains a null element
+	            primitives[i] = bytes.get(i); 
+	        }
+			return Integer.parseInt(new String(primitives, StandardCharsets.UTF_8));
+			//return negative ? -res : res;
+		}
+		
+		long nextLong() {
+			byte c = 0;
+	        while (c >= 0 && c <= ' ') {
+	            c = getc();
+	        }
+	        
+	        long res = 0;
+	        while (c < 0 || c > ' ') {
+	            res = res * 10 + (c - '0');
+	            c = getc();
+	        }
+	        return res;
 		}
 		
 		double nextDouble() {
 			byte c = 0;
-			while (c <= ' ') {
+			while (c >= 0 && c <= ' ') {
 				c = getc();
 			}
 			
+			if ((char)c == 'E') {
+				return -100.0;
+			}
+			
+			List<Byte> bytes = new ArrayList<>();
 			StringBuilder sb = new StringBuilder();
-			while (c > ' ') {
+			while (c < 0 || c > ' ') {
+				bytes.add(c);
 				sb.append((char)c);
 				c = getc();
 			}
 			
-			return Double.parseDouble(sb.toString());
+			byte[] primitives = new byte[bytes.size()];
+	        for (int i = 0; i < bytes.size(); i++) {
+	            // Automatic unboxing from Byte object to primitive byte
+	            // Will throw NullPointerException if the list contains a null element
+	            primitives[i] = bytes.get(i); 
+	        }
+			return Double.parseDouble(new String(primitives, StandardCharsets.UTF_8));
+			//return Double.parseDouble(sb.toString());
 		}
 		
 		char[] nextString() {
 			byte c = 0;
-			while (c <= ' ') {
+			while (c >= 0 && c <= ' ') {
 				c = getc();
 			}
 			
 			StringBuilder sb = new StringBuilder();
-			while (c > ' ') {
+			while (c < 0 || c > ' ') {
 				sb.append((char)c);
 				c = getc();
 			}
@@ -86,29 +133,6 @@ public class Main {
 			return sb.toString().toCharArray();
 		}
 		
-		double nextTimestamp() {
-			byte c = 0;
-			while (c <= ' ') {
-				c = getc();
-			}
-			
-			StringBuilder sb = new StringBuilder();
-			if ((char)c == 'E' || (char)c == 'e') {
-				byte c2 = getc();
-				if ((char)c2 == 'N' || (char) c2 == 'n') {
-					return -1;
-				}
-				sb.append((char)c);
-				c = c2;
-			}
-			
-			while (c > ' ') {
-				sb.append((char)c);
-				c = getc();
-			}
-			
-			return Double.parseDouble(sb.toString());
-		}
 		
 		
 	}
@@ -150,14 +174,14 @@ public class Main {
 			double decode_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
 		}
 		
-		double timestamp = in.nextTimestamp(); //printed with 9 decimal places
+		double timestamp = in.nextDouble(); //printed with 9 decimal places
 		int activeRequest = -1;
 		boolean finished = true;
 		int maxRequestId = -1;
 		int[] l_in = new int[2000]; //max 2000 requests
 		
 		//0<=timestamp<=pow(10,9), in ms, nondecreasing
-		while (timestamp >= -(1e-9)) {
+		while (timestamp >= -0.000001) {
 			int eventCount = in.nextInt();
 			
 			TaskState readyFor = null;
@@ -216,7 +240,7 @@ public class Main {
 				} else if (eventType[0] == 'X') {
 					char direction = in.nextString()[0];
 					int remote = in.nextInt();
-					int size = in.nextInt();
+					long size = in.nextLong();
 					char inference_stage = in.nextString()[0];
 					int m = in.nextInt();
 					for (int rid=0; rid<m; rid++) {
@@ -255,7 +279,7 @@ public class Main {
 			if (readyFor == null) {
 				out.write("0\n");
 				out.flush();
-				timestamp = in.nextTimestamp();
+				timestamp = in.nextDouble();
 				continue;
 			}
 			
@@ -278,7 +302,7 @@ public class Main {
 			}
 			out.flush();
 			
-			timestamp = in.nextTimestamp(); //printed with 9 decimal places
+			timestamp = in.nextDouble(); //printed with 9 decimal places
 		}
 		
 		
