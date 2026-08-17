@@ -122,11 +122,13 @@ int main() {
     // scoring parameters
     double SLO1 = in.nextDouble(); //TDR target 0.001≤SLO1≤pow(10,9)
     double SLO2 = in.nextDouble(); //TPOT target 0.001≤SLO2≤pow(10,9)
+    //output rate component: clamp(  sum(lout[i])/total_elapsed_time,   tp_base,   tp_UB    )
     double tp_UB = in.nextDouble(); //tp_UB>tp_base
-    double tp_base = in.nextDouble(); //0<=tp_base<=pow(10,9)
+    double tp_base = in.nextDouble(); //0<=tp_base<=pow(10,9), one-request-at-a-time reference schedule
+    //waiting time component: clamp(sqrt(pow(excess_slo1,2) + pow(excess_slo2,2)),   dist_base,   0)
     double dist_base = in.nextDouble(); //0<=dist_base<=pow(10,9)
-    double w_tp = in.nextDouble();
-    double w_c = in.nextDouble();
+    double w_tp = in.nextDouble(); //multiply by output rate component
+    double w_c = in.nextDouble(); // multiply by waiting time component
 
     int N = in.nextInt(); //2<=N<=4096
     for (int i=0; i<N; i++) {
@@ -226,6 +228,11 @@ int main() {
                 int m = in.nextInt();
                 for (int rid=0; rid<m; rid++) {
                     int request_id = in.nextInt(); //read request id
+
+                    if (remote != assigned_remote[request_id]) {
+                        throw std::runtime_error("get out!!!");
+                    }
+
 
                     if (direction[0] == 'U') {
                         //UP
