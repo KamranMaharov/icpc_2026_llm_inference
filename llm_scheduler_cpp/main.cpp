@@ -120,9 +120,11 @@ int main() {
     int num_layers = in.nextInt(); //1<=num_layers<=64
 
     // scoring parameters
+    //SLO1 and SLO2 units are ms
     double SLO1 = in.nextDouble(); //TDR target 0.001≤SLO1≤pow(10,9)
     double SLO2 = in.nextDouble(); //TPOT target 0.001≤SLO2≤pow(10,9)
     //output rate component: clamp(  sum(lout[i])/total_elapsed_time,   tp_base,   tp_UB    )
+    //tp_UB and tp_base units are tokens/ms
     double tp_UB = in.nextDouble(); //tp_UB>tp_base
     double tp_base = in.nextDouble(); //0<=tp_base<=pow(10,9), one-request-at-a-time reference schedule
     //waiting time component: clamp(sqrt(pow(excess_slo1,2) + pow(excess_slo2,2)),   dist_base,   0)
