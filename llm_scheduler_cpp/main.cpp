@@ -144,6 +144,270 @@ int main() {
         double decode_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
     }
 
+
+    if (w_tp > 0.94) {
+    
+        //task queue number for edge computer
+        const int prefill_pre_queue = 0;
+        const int prefill_post_queue = 1;
+        const int decode_pre_queue = 2;
+        const int decode_post_queue = 3;
+
+        std::vector<std::deque<int> > edge_queues(4);
+
+        //task queue numbers for remote computer
+        const int prefill_proc_queue = 0;
+        const int decode_proc_queue = 1;
+        std::vector<std::vector<std::deque<int> > > remote_queues(K, std::vector<std::deque<int>>(2));
+
+        bool edge_idle = true;
+        std::vector<bool> cloud_idle(K, true);
+        int route_remote = 0;
+
+        std::vector<int> assigned_remote(2000);
+        std::vector<bool> is_request_done(2000, false);
+        std::vector<int> l_in(2000, 0); //max 2000 requests
+
+        double timestamp = in.nextDouble(); //printed with 9 decimal places
+
+        while (timestamp >= -0.00001) {
+            int eventCount = in.nextInt();
+
+
+
+
+            for (int event_i=0; event_i<eventCount; event_i++) {
+                std::string eventType = in.nextString();
+                if (eventType[0] == 'A') {
+                    int requestId = in.nextInt();
+                    l_in[requestId] = in.nextInt(); //1<=l_in[i]<=4096
+
+                    edge_queues[prefill_pre_queue].push_back(requestId);
+                } else if (eventType[0] == 'T') {
+                    std::string server = in.nextString();
+                    std::string inference_stage = in.nextString();
+                    std::string step_type = in.nextString();
+                    if (inference_stage[0] == 'P') {
+                        //prefill
+                        if (step_type[2] == 'E') { //PRE
+                            int remote = in.nextInt();
+                            int rid = in.nextInt();
+                            if (assigned_remote[rid] != remote) {
+                                throw std::runtime_error("inconsistency");
+                            }
+                            edge_idle = true;
+                        } else if (step_type[2] == 'O') { //PROC
+                            int ls = in.nextInt();
+                            int le = in.nextInt();
+                            //is this remote same as std::string server above
+                            int remote = in.nextInt();
+                            if ((int)(server[1]-'0') != remote) {
+                                throw std::runtime_error("inconsistency");
+                            }
+                            int rid = in.nextInt();
+                            cloud_idle[remote] = true;
+                        } else if (step_type[2] == 'S') { //POST
+                            int remote = in.nextInt();
+                            int rid = in.nextInt();
+                            if (assigned_remote[rid] != remote) {
+                                throw std::runtime_error("inconsistency");
+                            }
+                            edge_idle = true;
+                            edge_queues[decode_pre_queue].push_back(rid);
+                        }
+                    } else {
+                        //decode
+                        if (step_type[2] == 'E') { //PRE
+                            int temp = in.nextInt(); //read constant -1
+                            int m = in.nextInt();
+                            for (int rit=0; rit<m; rit++) {
+                                temp = in.nextInt();//read request id
+                            }
+                            edge_idle = true;
+                        } else if (step_type[2] == 'O') { //PROC
+                            int remote = in.nextInt();
+                            int m = in.nextInt();
+                            for (int rit=0; rit<m; rit++) {
+                                int request_id = in.nextInt();//read request id
+                                if (assigned_remote[request_id] != remote) {
+                                    throw std::runtime_error("inconsistency");
+                                }
+                            }
+                            cloud_idle[remote] = true;
+                        } else if (step_type[2] == 'S') { //POST
+                            int temp = in.nextInt(); //read constant -1
+                            int m = in.nextInt();
+                            for (int rit=0; rit<m; rit++) {
+                                int request_id = in.nextInt();//read request id
+                                if (!is_request_done[request_id]) {
+                                    edge_queues[decode_pre_queue].push_back(request_id);
+                                }
+                            }
+                            edge_idle = true;
+                        }
+                    }
+                    double dur; dur = in.nextDouble();
+                } else if (eventType[0] == 'X') {
+                    std::string direction = in.nextString();
+                    int remote = in.nextInt();
+                    long long size = in.nextLongLong();
+                    std::string inference_stage = in.nextString();
+                    int m = in.nextInt();
+                    for (int rit=0; rit<m; rit++) {
+                        int request_id = in.nextInt(); //read request id
+
+                        if (remote != assigned_remote[request_id]) {
+                            throw std::runtime_error("get out!!!");
+                        }
+
+                        if (direction[0] == 'U') {
+                            //UP
+                            if (inference_stage[0] == 'P') {
+                                remote_queues[remote][prefill_proc_queue].push_back(request_id);
+                            }
+                            if (inference_stage[0] == 'D') {
+                                remote_queues[remote][decode_proc_queue].push_back(request_id);
+                            }
+                        } else {
+                            if (inference_stage[0] == 'P')
+                            {
+                                edge_queues[prefill_post_queue].push_back(request_id);
+                            }
+                            if (inference_stage[0] == 'D')
+                            {
+                                edge_queues[decode_post_queue].push_back(request_id);
+                            }
+                        }
+
+                    }
+                    
+                } else if (eventType[0] == 'F') {
+                    int rid = in.nextInt();
+                    is_request_done[rid] = true;
+                    auto it = std::find(edge_queues[decode_pre_queue].begin(), edge_queues[decode_pre_queue].end(), rid);
+                    if (it != edge_queues[decode_pre_queue].end()) {
+                        edge_queues[decode_pre_queue].erase(it);
+                    }
+                }
+            }
+
+            int assignments = 0;
+            if (edge_idle) {
+                for (int q_id=0; q_id<4; q_id++) {
+                    if (!edge_queues[q_id].empty()) {
+                        assignments++;
+                        break;
+                    }
+                }
+            }
+
+            for (int cid=0; cid<K; cid++) {
+                if (cloud_idle[cid]) {
+                    for (int q_id=0; q_id<2; q_id++) {
+                        if (!remote_queues[cid][q_id].empty()) {
+                            assignments++;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (assignments == 0) {
+                std::printf("0\n");
+                std::fflush(stdout);
+                timestamp = in.nextDouble();
+                continue;
+            }
+
+
+            //now time to batch baby!!!
+            std::printf("%d\n", assignments);
+            if (edge_idle) {
+
+                for (int q_id=0; q_id<4; q_id++) {
+                    if (!edge_queues[q_id].empty()) {
+                        
+                        if (q_id == 0) {
+                            int request_id = edge_queues[q_id][0];
+                            edge_queues[q_id].pop_front();
+                            std::printf("E P PRE %d %d\n", route_remote, request_id);
+                            assigned_remote[request_id] = route_remote;
+                            route_remote = (route_remote + 1) % K;
+                        } else if (q_id == 1) {
+                            int request_id = edge_queues[q_id][0];
+                            edge_queues[q_id].pop_front();
+                            std::printf("E P POST %d %d\n", assigned_remote[request_id], request_id);
+                        } else if (q_id == 2) { // batch everything
+                            // why negative 1 is here
+                            std::printf("E D PRE -1 %lu", edge_queues[q_id].size());
+                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                std::printf(" %d", edge_queues[q_id][elem_id]);
+                            }
+                            std::printf("\n");
+                            edge_queues[q_id].clear();
+                        } else if (q_id == 3) {
+                            std::printf("E D POST -1 %lu", edge_queues[q_id].size());
+                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                std::printf(" %d", edge_queues[q_id][elem_id]);
+                            }
+                            std::printf("\n");
+                            edge_queues[q_id].clear();
+                        }
+
+                        edge_idle = false;
+                        break;
+                    }
+                }
+            }
+
+
+
+
+            for (int cid=0; cid<K; cid++) {
+                if (!cloud_idle[cid]) {
+                    continue;
+                }
+
+                for (int q_id=0; q_id<2; q_id++) {
+                    if (!remote_queues[cid][q_id].empty()) {
+
+                        if (q_id == 0) {
+                            int request_id = remote_queues[cid][q_id][0];
+                            remote_queues[cid][q_id].pop_front();
+                            std::printf("C%d P PROC 0 %d %d %d\n", assigned_remote[request_id], num_layers,                        assigned_remote[request_id], request_id);
+                        } else {
+                            std::printf("C%d D PROC %d %lu", cid, cid, remote_queues[cid][q_id].size());
+
+                            for (int elem_id=0; elem_id<remote_queues[cid][q_id].size(); elem_id++) {
+                                if (assigned_remote[remote_queues[cid][q_id][elem_id]] != cid) {
+                                    throw std::runtime_error("inconsistency");
+                                }
+                                std::printf(" %d", remote_queues[cid][q_id][elem_id]);
+                            }
+                            std::printf("\n");
+                            remote_queues[cid][q_id].clear();
+                        }
+
+
+                        cloud_idle[cid] = false;
+                        break;
+                    }
+                }
+
+            }
+
+
+            std::fflush(stdout);
+            timestamp = in.nextDouble(); // printed with 9 decimal places
+        }
+
+
+        return 0;
+    }
+
+
+
+
     std::vector<std::deque<int>> cloud(K);
     std::vector<bool> cloud_idle(K, true);
 
