@@ -132,7 +132,9 @@ int main() {
     double w_tp = in.nextDouble(); //multiply by output rate component
     double w_c = in.nextDouble(); // multiply by waiting time component
 
+
     int N = in.nextInt(); //2<=N<=4096
+    std::vector<std::pair<int, std::vector<double>>> time_table(N);
     for (int i=0; i<N; i++) {
         int batch_size = in.nextInt(); //1<=batch_size<=4096
         // a missing value is -1
@@ -142,11 +144,66 @@ int main() {
         double decode_pre = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
         double decode_proc = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
         double decode_post = in.nextDouble(); //ms 0.001<=val<=pow(10,4)
+        time_table[i] = std::make_pair(batch_size,
+                                        std::vector<double>{prefill_pre, prefill_proc, prefill_post,
+                                                                decode_pre, decode_proc, decode_post});
     }
 
+    std::sort(time_table.begin(), time_table.end());
+    std::vector<std::vector<double> > step_table(4097, std::vector<double>(6, 0.0));
 
-    if (w_tp > 0.94) {
-    
+    for (int step_id=0; step_id<6; step_id++) {
+        int last_row = -1;
+        for (int i=0; i<N; i++) {
+            if (i > 0 && time_table[i].first <= time_table[i-1].first) {
+                throw std::runtime_error("must be sorted by batch_size already");
+            }
+            if ((time_table[i].second)[step_id] < -0.00001) {
+                continue;
+            }
+            if (last_row >= 0) {
+                int x1 = time_table[last_row].first;
+                double y1 = (time_table[last_row].second)[step_id];
+
+                int x2 = time_table[i].first;
+                double y2 = (time_table[i].second)[step_id];
+
+                if (x2 <= x1) {
+                    throw std::runtime_error("must be sorted by batch_size already");
+                }
+
+                for (int x=x1+1; x<x2; x++) { //(x1,x2) open interval
+                    double y = (y2-y1) * (x-x1) / (x2-x1) + y1;
+                    if (y < 0.0) {
+                        //TODO: maybe not exactly true, since double-precision arithmetic can yield
+                        //negative but close to zero.
+                        throw std::runtime_error("must be sorted by batch_size already");
+                    }
+                    step_table[x][step_id] = y;
+                }
+                step_table[x2][step_id] = y2;
+            } else {
+                int x2 = time_table[i].first;
+                double y2 = (time_table[i].second)[step_id];
+                for (int x=1; x<x2; x++) {
+                    step_table[x][step_id] = y2;
+                }
+                step_table[x2][step_id] = y2;
+            }
+
+            last_row = i;
+        }
+        if (last_row < 0) {
+            throw std::runtime_error("at least one step value must be defined");
+        }
+        int x1 = time_table[last_row].first;
+        double y1 = (time_table[last_row].second)[step_id];
+        for (int x=x1+1; x<=4096; x++) {
+            step_table[x][step_id] = y1;
+        }
+    }
+
+    if (w_tp > -0.94) {
         //task queue number for edge computer
         const int prefill_pre_queue = 0;
         const int prefill_post_queue = 1;
@@ -167,6 +224,8 @@ int main() {
         std::vector<int> assigned_remote(2000);
         std::vector<bool> is_request_done(2000, false);
         std::vector<int> l_in(2000, 0); //max 2000 requests
+        std::vector<double> tdn_time(2000, 0);
+        std::vector<double> xdn_time(2000, 0);
 
         double timestamp = in.nextDouble(); //printed with 9 decimal places
 
@@ -195,6 +254,9 @@ int main() {
                             if (assigned_remote[rid] != remote) {
                                 throw std::runtime_error("inconsistency");
                             }
+                            if (abs(timestamp - tdn_time[rid]) > 1e-9) {
+                                throw std::runtime_error("tdn mismatch");
+                            }
                             edge_idle = true;
                         } else if (step_type[2] == 'O') { //PROC
                             int ls = in.nextInt();
@@ -205,6 +267,9 @@ int main() {
                                 throw std::runtime_error("inconsistency");
                             }
                             int rid = in.nextInt();
+                            if (abs(timestamp - tdn_time[rid]) > 1e-9) {
+                                throw std::runtime_error("tdn mismatch");
+                            }
                             cloud_idle[remote] = true;
                         } else if (step_type[2] == 'S') { //POST
                             int remote = in.nextInt();
@@ -214,6 +279,9 @@ int main() {
                             }
                             edge_idle = true;
                             edge_queues[decode_pre_queue].push_back(rid);
+                            if (abs(timestamp - tdn_time[rid]) > 1e-9) {
+                                throw std::runtime_error("tdn mismatch");
+                            }
                         }
                     } else {
                         //decode
@@ -221,7 +289,10 @@ int main() {
                             int temp = in.nextInt(); //read constant -1
                             int m = in.nextInt();
                             for (int rit=0; rit<m; rit++) {
-                                temp = in.nextInt();//read request id
+                                int request_id = in.nextInt();//read request id
+                                if (abs(timestamp - tdn_time[request_id]) > 1e-9) {
+                                    throw std::runtime_error("tdn mismatch");
+                                }
                             }
                             edge_idle = true;
                         } else if (step_type[2] == 'O') { //PROC
@@ -232,6 +303,9 @@ int main() {
                                 if (assigned_remote[request_id] != remote) {
                                     throw std::runtime_error("inconsistency");
                                 }
+                                if (abs(timestamp - tdn_time[request_id]) > 1e-9) {
+                                    throw std::runtime_error("tdn mismatch");
+                                }
                             }
                             cloud_idle[remote] = true;
                         } else if (step_type[2] == 'S') { //POST
@@ -241,6 +315,9 @@ int main() {
                                 int request_id = in.nextInt();//read request id
                                 if (!is_request_done[request_id]) {
                                     edge_queues[decode_pre_queue].push_back(request_id);
+                                }
+                                if (abs(timestamp - tdn_time[request_id]) > 1e-9) {
+                                    throw std::runtime_error("tdn mismatch");
                                 }
                             }
                             edge_idle = true;
@@ -263,18 +340,26 @@ int main() {
                         if (direction[0] == 'U') {
                             //UP
                             if (inference_stage[0] == 'P') {
+                                if (m != 1) {
+                                    throw std::runtime_error("get out!!!");
+                                }
                                 remote_queues[remote][prefill_proc_queue].push_back(request_id);
                             }
                             if (inference_stage[0] == 'D') {
+                                
                                 remote_queues[remote][decode_proc_queue].push_back(request_id);
                             }
                         } else {
                             if (inference_stage[0] == 'P')
                             {
+                                if (m != 1) {
+                                    throw std::runtime_error("get out!!!");
+                                }
                                 edge_queues[prefill_post_queue].push_back(request_id);
                             }
                             if (inference_stage[0] == 'D')
                             {
+                                
                                 edge_queues[decode_post_queue].push_back(request_id);
                             }
                         }
@@ -333,21 +418,29 @@ int main() {
                             std::printf("E P PRE %d %d\n", route_remote, request_id);
                             assigned_remote[request_id] = route_remote;
                             route_remote = (route_remote + 1) % K;
+                            tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Pre];
                         } else if (q_id == 1) {
                             int request_id = edge_queues[q_id][0];
                             edge_queues[q_id].pop_front();
                             std::printf("E P POST %d %d\n", assigned_remote[request_id], request_id);
+                            tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
                             std::printf("E D PRE -1 %lu", edge_queues[q_id].size());
                             for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
-                                std::printf(" %d", edge_queues[q_id][elem_id]);
+                                int request_id = edge_queues[q_id][elem_id];
+                                tdn_time[request_id] = timestamp + S + 
+                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Pre];
+                                std::printf(" %d", request_id);
                             }
                             std::printf("\n");
                             edge_queues[q_id].clear();
                         } else if (q_id == 3) {
                             std::printf("E D POST -1 %lu", edge_queues[q_id].size());
                             for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                int request_id = edge_queues[q_id][elem_id];
+                                tdn_time[request_id] = timestamp + S + 
+                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Post];
                                 std::printf(" %d", edge_queues[q_id][elem_id]);
                             }
                             std::printf("\n");
@@ -375,14 +468,18 @@ int main() {
                             int request_id = remote_queues[cid][q_id][0];
                             remote_queues[cid][q_id].pop_front();
                             std::printf("C%d P PROC 0 %d %d %d\n", assigned_remote[request_id], num_layers,                        assigned_remote[request_id], request_id);
+                            tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                         } else {
                             std::printf("C%d D PROC %d %lu", cid, cid, remote_queues[cid][q_id].size());
 
                             for (int elem_id=0; elem_id<remote_queues[cid][q_id].size(); elem_id++) {
-                                if (assigned_remote[remote_queues[cid][q_id][elem_id]] != cid) {
+                                int request_id = remote_queues[cid][q_id][elem_id];
+                                tdn_time[request_id] = timestamp + S + 
+                                                            step_table[remote_queues[cid][q_id].size()][(int)TaskState::Decode_Proc];
+                                if (assigned_remote[request_id] != cid) {
                                     throw std::runtime_error("inconsistency");
                                 }
-                                std::printf(" %d", remote_queues[cid][q_id][elem_id]);
+                                std::printf(" %d", request_id);
                             }
                             std::printf("\n");
                             remote_queues[cid][q_id].clear();
