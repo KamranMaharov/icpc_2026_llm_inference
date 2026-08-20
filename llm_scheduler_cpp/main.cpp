@@ -226,6 +226,9 @@ int main() {
         std::vector<int> l_in(2000, 0); //max 2000 requests
         std::vector<double> tdn_time(2000, 0);
         std::vector<double> xdn_time(2000, 0);
+        std::vector<long long> bytes_moved(2000, 0);
+        double up_queue_busy_till = -5.0;
+        double down_queue_busy_till = -5.0;
 
         double timestamp = in.nextDouble(); //printed with 9 decimal places
 
@@ -270,6 +273,8 @@ int main() {
                             if (abs(timestamp - tdn_time[rid]) > 1e-9) {
                                 throw std::runtime_error("tdn mismatch");
                             }
+                            xdn_time[rid] = std::max(tdn_time[rid], down_queue_busy_till) + latency_in_ms + 8.0 * l_in[rid] * bytes_per_token / (bandwidth_gbps * 1000000.0);
+                            down_queue_busy_till = xdn_time[rid];
                             cloud_idle[remote] = true;
                         } else if (step_type[2] == 'S') { //POST
                             int remote = in.nextInt();
@@ -298,6 +303,7 @@ int main() {
                         } else if (step_type[2] == 'O') { //PROC
                             int remote = in.nextInt();
                             int m = in.nextInt();
+
                             for (int rit=0; rit<m; rit++) {
                                 int request_id = in.nextInt();//read request id
                                 if (assigned_remote[request_id] != remote) {
@@ -305,6 +311,12 @@ int main() {
                                 }
                                 if (abs(timestamp - tdn_time[request_id]) > 1e-9) {
                                     throw std::runtime_error("tdn mismatch");
+                                }
+                                if (rit == 0) {
+                                    xdn_time[request_id] = std::max(tdn_time[request_id], down_queue_busy_till) + latency_in_ms + 8.0 * m * bytes_per_token / (bandwidth_gbps * 1000000);
+                                    down_queue_busy_till = xdn_time[request_id];
+                                } else {
+                                    xdn_time[request_id] = down_queue_busy_till;
                                 }
                             }
                             cloud_idle[remote] = true;
@@ -332,6 +344,14 @@ int main() {
                     int m = in.nextInt();
                     for (int rit=0; rit<m; rit++) {
                         int request_id = in.nextInt(); //read request id
+
+                        if (bytes_moved[request_id] != size) {
+                            throw std::runtime_error("bytes moved wrong");
+                        }
+
+                        if (abs(xdn_time[request_id] - timestamp) > 1e-9) {
+                            throw std::runtime_error("xdn mismatch");
+                        }
 
                         if (remote != assigned_remote[request_id]) {
                             throw std::runtime_error("get out!!!");
@@ -369,6 +389,9 @@ int main() {
                 } else if (eventType[0] == 'F') {
                     int rid = in.nextInt();
                     is_request_done[rid] = true;
+                    if (abs(timestamp - tdn_time[rid]) > 1e-9) {
+                        throw std::runtime_error("no way!!!");
+                    }
                     auto it = std::find(edge_queues[decode_pre_queue].begin(), edge_queues[decode_pre_queue].end(), rid);
                     if (it != edge_queues[decode_pre_queue].end()) {
                         edge_queues[decode_pre_queue].erase(it);
@@ -419,6 +442,10 @@ int main() {
                             assigned_remote[request_id] = route_remote;
                             route_remote = (route_remote + 1) % K;
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Pre];
+                            //TODO: check the case that up_queue_busy_till can be greater than tdn_time[request_id]
+                            xdn_time[request_id] = std::max(tdn_time[request_id], up_queue_busy_till) + latency_in_ms + 8.0 * l_in[request_id] * bytes_per_token / (bandwidth_gbps * 1000000.0);
+                            up_queue_busy_till = xdn_time[request_id];
+                            bytes_moved[request_id] = ((long long)l_in[request_id]) * bytes_per_token;
                         } else if (q_id == 1) {
                             int request_id = edge_queues[q_id][0];
                             edge_queues[q_id].pop_front();
@@ -427,12 +454,34 @@ int main() {
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
                             std::printf("E D PRE -1 %lu", edge_queues[q_id].size());
+                            std::vector<int> remote_sizes(K, 0);
+                            std::vector<double> delivery_time(K, 0);
                             for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
+                                remote_sizes[assigned_remote[request_id]]++;
                                 tdn_time[request_id] = timestamp + S + 
                                                             step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Pre];
                                 std::printf(" %d", request_id);
                             }
+
+                            double task_done_time = timestamp + S + 
+                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Pre];
+                            for (int remote_id=0; remote_id<K; remote_id++) {
+                                if (remote_sizes[remote_id] == 0) {
+                                    continue;
+                                }
+                                delivery_time[remote_id] = std::max(task_done_time, up_queue_busy_till) +
+                                                            latency_in_ms + 8.0 * remote_sizes[remote_id] * bytes_per_token / (bandwidth_gbps * 1000000.0);
+                                up_queue_busy_till = delivery_time[remote_id];
+                            }
+
+                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                int request_id = edge_queues[q_id][elem_id];
+                                
+                                xdn_time[request_id] = delivery_time[assigned_remote[request_id]];
+                                bytes_moved[request_id] = ((long long)remote_sizes[assigned_remote[request_id]]) * bytes_per_token;
+                            }
+
                             std::printf("\n");
                             edge_queues[q_id].clear();
                         } else if (q_id == 3) {
@@ -469,6 +518,7 @@ int main() {
                             remote_queues[cid][q_id].pop_front();
                             std::printf("C%d P PROC 0 %d %d %d\n", assigned_remote[request_id], num_layers,                        assigned_remote[request_id], request_id);
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
+                            bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
                             std::printf("C%d D PROC %d %lu", cid, cid, remote_queues[cid][q_id].size());
 
@@ -476,6 +526,7 @@ int main() {
                                 int request_id = remote_queues[cid][q_id][elem_id];
                                 tdn_time[request_id] = timestamp + S + 
                                                             step_table[remote_queues[cid][q_id].size()][(int)TaskState::Decode_Proc];
+                                bytes_moved[request_id] = ((long long)remote_queues[cid][q_id].size()) * bytes_per_token;
                                 if (assigned_remote[request_id] != cid) {
                                     throw std::runtime_error("inconsistency");
                                 }
