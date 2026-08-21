@@ -203,6 +203,41 @@ int main() {
         }
     }
 
+    std::vector<std::vector<double> > dp(2001, std::vector<double>(3, 0.0));
+    std::vector<std::vector<int> > best_batch(2001, std::vector<int>(3, 0));
+
+    for (int rc=1; rc<=2000; rc++) {
+        dp[rc][0] = step_table[rc][(int)TaskState::Decode_Pre];
+        best_batch[rc][0] = rc;
+        dp[rc][1] = step_table[rc][(int)TaskState::Decode_Proc];
+        best_batch[rc][1] = rc;
+        dp[rc][2] = step_table[rc][(int)TaskState::Decode_Post];
+        best_batch[rc][2] = rc;
+
+        for (int first=rc-1; first>=1; first--) {
+            double current_val = step_table[first][(int)TaskState::Decode_Pre] +
+                                                dp[rc-first][0];
+            if (current_val < dp[rc][0]) {
+                dp[rc][0] = current_val;
+                best_batch[rc][0] = first;
+            }
+
+            current_val = step_table[first][(int)TaskState::Decode_Proc] +
+                                                dp[rc-first][1];
+            if (current_val < dp[rc][1]) {
+                dp[rc][1] = current_val;
+                best_batch[rc][1] = first;
+            }
+
+            current_val = step_table[first][(int)TaskState::Decode_Post] +
+                                                dp[rc-first][2];
+            if (current_val < dp[rc][2]) {
+                dp[rc][2] = current_val;
+                best_batch[rc][2] = first;
+            }
+        }
+    }
+
     if (w_tp > -0.94) {
         //task queue number for edge computer
         const int prefill_pre_queue = 0;
@@ -453,19 +488,20 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
-                            std::printf("E D PRE -1 %lu", edge_queues[q_id].size());
+                            int chosen = best_batch[edge_queues[q_id].size()][0];
+                            std::printf("E D PRE -1 %d", chosen);
                             std::vector<int> remote_sizes(K, 0);
                             std::vector<double> delivery_time(K, 0);
-                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                            for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
                                 remote_sizes[assigned_remote[request_id]]++;
                                 tdn_time[request_id] = timestamp + S + 
-                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Pre];
+                                                            step_table[chosen][(int)TaskState::Decode_Pre];
                                 std::printf(" %d", request_id);
                             }
 
                             double task_done_time = timestamp + S + 
-                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Pre];
+                                                            step_table[chosen][(int)TaskState::Decode_Pre];
                             for (int remote_id=0; remote_id<K; remote_id++) {
                                 if (remote_sizes[remote_id] == 0) {
                                     continue;
@@ -475,7 +511,7 @@ int main() {
                                 up_queue_busy_till = delivery_time[remote_id];
                             }
 
-                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                            for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
                                 
                                 xdn_time[request_id] = delivery_time[assigned_remote[request_id]];
@@ -483,17 +519,24 @@ int main() {
                             }
 
                             std::printf("\n");
-                            edge_queues[q_id].clear();
+                            while (chosen > 0) {
+                                edge_queues[q_id].pop_front();
+                                chosen--;
+                            }
                         } else if (q_id == 3) {
-                            std::printf("E D POST -1 %lu", edge_queues[q_id].size());
-                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                            int chosen = best_batch[edge_queues[q_id].size()][2];
+                            std::printf("E D POST -1 %d", chosen);
+                            for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
                                 tdn_time[request_id] = timestamp + S + 
-                                                            step_table[edge_queues[q_id].size()][(int)TaskState::Decode_Post];
+                                                            step_table[chosen][(int)TaskState::Decode_Post];
                                 std::printf(" %d", edge_queues[q_id][elem_id]);
                             }
                             std::printf("\n");
-                            edge_queues[q_id].clear();
+                            while (chosen > 0) {
+                                edge_queues[q_id].pop_front();
+                                chosen--;
+                            }
                         }
 
                         edge_idle = false;
@@ -520,20 +563,24 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                             bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
-                            std::printf("C%d D PROC %d %lu", cid, cid, remote_queues[cid][q_id].size());
+                            int chosen = best_batch[remote_queues[cid][q_id].size()][1];
+                            std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
-                            for (int elem_id=0; elem_id<remote_queues[cid][q_id].size(); elem_id++) {
+                            for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = remote_queues[cid][q_id][elem_id];
                                 tdn_time[request_id] = timestamp + S + 
-                                                            step_table[remote_queues[cid][q_id].size()][(int)TaskState::Decode_Proc];
-                                bytes_moved[request_id] = ((long long)remote_queues[cid][q_id].size()) * bytes_per_token;
+                                                            step_table[chosen][(int)TaskState::Decode_Proc];
+                                bytes_moved[request_id] = ((long long)chosen) * bytes_per_token;
                                 if (assigned_remote[request_id] != cid) {
                                     throw std::runtime_error("inconsistency");
                                 }
                                 std::printf(" %d", request_id);
                             }
                             std::printf("\n");
-                            remote_queues[cid][q_id].clear();
+                            while (chosen > 0) {
+                                remote_queues[cid][q_id].pop_front();
+                                chosen--;
+                            }
                         }
 
 
