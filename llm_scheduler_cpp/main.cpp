@@ -238,6 +238,47 @@ int main() {
         }
     }
 
+
+
+    std::vector<int> d_pre_two_batch(2000, 0);
+
+    for (int batch_size=1; batch_size<=2000; batch_size++) {
+        double best_time = step_table[batch_size][(int)TaskState::Decode_Pre];
+        best_time += latency_in_ms + 8.0 * batch_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //up
+        best_time += step_table[batch_size][(int)TaskState::Decode_Proc];
+        best_time += latency_in_ms + 8.0 * batch_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //down
+        best_time += step_table[batch_size][(int)TaskState::Decode_Post];
+        d_pre_two_batch[batch_size] = batch_size;
+
+        for (int first_size = batch_size - 1; first_size >= 1; first_size--) {
+            std::vector<double> times(6, 0.0);
+            times[0] = 0.0;
+            times[1] = times[0] + step_table[first_size][(int)TaskState::Decode_Pre];
+            times[2] = times[1] + latency_in_ms + 8.0 * first_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //up
+            times[3] = times[2] + step_table[first_size][(int)TaskState::Decode_Proc];
+            times[4] = times[3] + latency_in_ms + 8.0 * first_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //down
+            times[5] = times[4] + step_table[first_size][(int)TaskState::Decode_Post];
+
+            int second_size = batch_size - first_size;
+            times[0] = times[1];
+            times[1] = times[0] + step_table[second_size][(int)TaskState::Decode_Pre];
+            times[2] = std::max(times[1], times[2]) + latency_in_ms + 8.0 * second_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //up
+            times[3] = std::max(times[2], times[3]) + step_table[second_size][(int)TaskState::Decode_Proc];
+            times[4] = std::max(times[3], times[4]) + latency_in_ms + 8.0 * second_size * bytes_per_token / (bandwidth_gbps * 1000000.0); //down
+            times[5] = std::max(times[4], times[5]) + step_table[second_size][(int)TaskState::Decode_Post];
+
+            if (times[5] < best_time) {
+                best_time = times[5];
+                d_pre_two_batch[batch_size] = first_size;
+                //throw std::runtime_error("oppa!!!");
+            }
+        }
+    }
+
+
+
+
+
     if (w_tp > -0.94) {
         //task queue number for edge computer
         const int prefill_pre_queue = 0;
@@ -488,7 +529,7 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
-                            int chosen = best_batch[edge_queues[q_id].size()][0];
+                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
                             std::printf("E D PRE -1 %d", chosen);
                             std::vector<int> remote_sizes(K, 0);
                             std::vector<double> delivery_time(K, 0);
@@ -524,7 +565,7 @@ int main() {
                                 chosen--;
                             }
                         } else if (q_id == 3) {
-                            int chosen = best_batch[edge_queues[q_id].size()][2];
+                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
                             std::printf("E D POST -1 %d", chosen);
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
@@ -563,7 +604,7 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                             bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
-                            int chosen = best_batch[remote_queues[cid][q_id].size()][1];
+                            int chosen = d_pre_two_batch[remote_queues[cid][q_id].size()];
                             std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
