@@ -295,6 +295,7 @@ int main() {
 
         bool edge_idle = true;
         std::vector<bool> cloud_idle(K, true);
+        std::vector<int> remote_requests(K, 0);
         int route_remote = 0;
 
         std::vector<int> assigned_remote(2000);
@@ -472,15 +473,36 @@ int main() {
                     if (it != edge_queues[decode_pre_queue].end()) {
                         edge_queues[decode_pre_queue].erase(it);
                     }
+                    remote_requests[assigned_remote[rid]]--;
+                    if (remote_requests[assigned_remote[rid]] < 0) {
+                        throw std::runtime_error("no way!!!");
+                    }
                 }
             }
+
+            const double factor = 3.0;
 
             int assignments = 0;
             if (edge_idle) {
                 for (int q_id=0; q_id<4; q_id++) {
-                    if (!edge_queues[q_id].empty()) {
-                        assignments++;
-                        break;
+                    if (q_id <= 1) {
+                        if (!edge_queues[q_id].empty()) {
+                            assignments++;
+                            break;
+                        }
+                    } else {
+                        bool process = false;
+                        std::vector<int> current_remote_requests(K, 0);
+                        for (int elem_id=0; elem_id < edge_queues[q_id].size(); elem_id++) {
+                            int current_active = ++current_remote_requests[assigned_remote[edge_queues[q_id][elem_id]]];
+                            if (current_active * factor >= remote_requests[assigned_remote[edge_queues[q_id][elem_id]]]) {
+                                process = true;
+                            }
+                        }
+                        if (process) {
+                            assignments++;
+                            break;
+                        }
                     }
                 }
             }
@@ -488,9 +510,24 @@ int main() {
             for (int cid=0; cid<K; cid++) {
                 if (cloud_idle[cid]) {
                     for (int q_id=0; q_id<2; q_id++) {
-                        if (!remote_queues[cid][q_id].empty()) {
-                            assignments++;
-                            break;
+                        if (q_id == 0) {
+                            if (!remote_queues[cid][q_id].empty()) {
+                                assignments++;
+                                break;
+                            }
+                        } else {
+                            bool process = false;
+                            std::vector<int> current_remote_requests(K, 0);
+                            for (int elem_id=0; elem_id < remote_queues[cid][q_id].size(); elem_id++) {
+                                int current_active = ++current_remote_requests[assigned_remote[remote_queues[cid][q_id][elem_id]]];
+                                if (current_active * factor >= remote_requests[assigned_remote[remote_queues[cid][q_id][elem_id]]]) {
+                                    process = true;
+                                }
+                            }
+                            if (process) {
+                                assignments++;
+                                break;
+                            }
                         }
                     }
                 }
@@ -516,6 +553,7 @@ int main() {
                             edge_queues[q_id].pop_front();
                             std::printf("E P PRE %d %d\n", route_remote, request_id);
                             assigned_remote[request_id] = route_remote;
+                            remote_requests[route_remote]++;
                             route_remote = (route_remote + 1) % K;
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Pre];
                             //TODO: check the case that up_queue_busy_till can be greater than tdn_time[request_id]
@@ -528,13 +566,38 @@ int main() {
                             std::printf("E P POST %d %d\n", assigned_remote[request_id], request_id);
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
+
+                            std::vector<int> current_remote_requests(K, 0);
+                            std::vector<int> chosen_counts(K, 0);
+                            for (int elem_id=0; elem_id < edge_queues[q_id].size(); elem_id++) {
+                                int current_active = ++current_remote_requests[assigned_remote[edge_queues[q_id][elem_id]]];
+                                if (current_active * factor >= remote_requests[assigned_remote[edge_queues[q_id][elem_id]]]) {
+                                    if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] == 0) {
+                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = current_active;
+                                    }
+                                }
+                            }
+
+                            std::vector<int> selected;
+                            for (int elem_id=0; elem_id < edge_queues[q_id].size(); elem_id++) {
+                                if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] > 0) {
+                                    selected.push_back(edge_queues[q_id][elem_id]);
+                                    chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]]--;
+                                }
+                            }
+
+                            if (selected.empty()) {
+                                continue;
+                            }
+
+
                             // why negative 1 is here
-                            int chosen = edge_queues[q_id].size();
+                            int chosen = selected.size();
                             std::printf("E D PRE -1 %d", chosen);
                             std::vector<int> remote_sizes(K, 0);
                             std::vector<double> delivery_time(K, 0);
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
-                                int request_id = edge_queues[q_id][elem_id];
+                                int request_id = selected[elem_id];
                                 remote_sizes[assigned_remote[request_id]]++;
                                 tdn_time[request_id] = timestamp + S + 
                                                             step_table[chosen][(int)TaskState::Decode_Pre];
@@ -553,31 +616,71 @@ int main() {
                             }
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
-                                int request_id = edge_queues[q_id][elem_id];
+                                int request_id = selected[elem_id];
                                 
                                 xdn_time[request_id] = delivery_time[assigned_remote[request_id]];
                                 bytes_moved[request_id] = ((long long)remote_sizes[assigned_remote[request_id]]) * bytes_per_token;
                             }
 
                             std::printf("\n");
-                            while (chosen > 0) {
-                                edge_queues[q_id].pop_front();
-                                chosen--;
+                            std::deque<int> new_edge_queue;
+                            int selected_id = 0;
+                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                if (selected_id < selected.size() && edge_queues[q_id][elem_id] == selected[selected_id]) {
+                                    selected_id++;
+                                    continue;
+                                }
+                                new_edge_queue.push_back(edge_queues[q_id][elem_id]);
                             }
+                            edge_queues[q_id] = new_edge_queue;
                         } else if (q_id == 3) {
-                            int chosen = edge_queues[q_id].size();
+
+                            std::vector<int> current_remote_requests(K, 0);
+                            std::vector<int> chosen_counts(K, 0);
+                            for (int elem_id=0; elem_id < edge_queues[q_id].size(); elem_id++) {
+                                int current_active = ++current_remote_requests[assigned_remote[edge_queues[q_id][elem_id]]];
+                                if (current_active * factor >= remote_requests[assigned_remote[edge_queues[q_id][elem_id]]]) {
+                                    if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] == 0) {
+                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = current_active;
+                                    }
+                                }
+                            }
+
+                            std::vector<int> selected;
+                            for (int elem_id=0; elem_id < edge_queues[q_id].size(); elem_id++) {
+                                if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] > 0) {
+                                    selected.push_back(edge_queues[q_id][elem_id]);
+                                    chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]]--;
+                                }
+                            }
+
+                            if (selected.empty()) {
+                                continue;
+                            }
+
+
+
+
+
+                            int chosen = selected.size();
                             std::printf("E D POST -1 %d", chosen);
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
-                                int request_id = edge_queues[q_id][elem_id];
+                                int request_id = selected[elem_id];
                                 tdn_time[request_id] = timestamp + S + 
                                                             step_table[chosen][(int)TaskState::Decode_Post];
-                                std::printf(" %d", edge_queues[q_id][elem_id]);
+                                std::printf(" %d", selected[elem_id]);
                             }
                             std::printf("\n");
-                            while (chosen > 0) {
-                                edge_queues[q_id].pop_front();
-                                chosen--;
+                            std::deque<int> new_edge_queue;
+                            int selected_id = 0;
+                            for (int elem_id=0; elem_id<edge_queues[q_id].size(); elem_id++) {
+                                if (selected_id < selected.size() && edge_queues[q_id][elem_id] == selected[selected_id]) {
+                                    selected_id++;
+                                    continue;
+                                }
+                                new_edge_queue.push_back(edge_queues[q_id][elem_id]);
                             }
+                            edge_queues[q_id] = new_edge_queue;
                         }
 
                         edge_idle = false;
@@ -604,7 +707,13 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                             bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
-                            int chosen = remote_queues[cid][q_id].size();
+                            if (remote_queues[cid][q_id].size() * factor < remote_requests[cid]) {
+                                continue;
+                            }
+                            int chosen = 0;
+                            while (chosen * factor < remote_requests[cid]) {
+                                chosen++;
+                            }
                             std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
