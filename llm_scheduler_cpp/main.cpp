@@ -239,7 +239,7 @@ int main() {
     }
 
 
-
+/*
     std::vector<int> d_pre_two_batch(2000, 0);
 
     for (int batch_size=1; batch_size<=2000; batch_size++) {
@@ -274,7 +274,7 @@ int main() {
             }
         }
     }
-
+*/
 
 
 
@@ -529,7 +529,7 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
-                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            int chosen = edge_queues[q_id].size();
                             std::printf("E D PRE -1 %d", chosen);
                             std::vector<int> remote_sizes(K, 0);
                             std::vector<double> delivery_time(K, 0);
@@ -565,7 +565,7 @@ int main() {
                                 chosen--;
                             }
                         } else if (q_id == 3) {
-                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            int chosen = edge_queues[q_id].size();
                             std::printf("E D POST -1 %d", chosen);
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
@@ -604,7 +604,7 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                             bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
-                            int chosen = d_pre_two_batch[remote_queues[cid][q_id].size()];
+                            int chosen = remote_queues[cid][q_id].size();
                             std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
