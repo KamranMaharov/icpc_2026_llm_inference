@@ -4,6 +4,7 @@
 #include <string>
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 enum class TaskState {
     Prefill_Pre = 0,
@@ -306,6 +307,8 @@ int main() {
         double up_queue_busy_till = -5.0;
         double down_queue_busy_till = -5.0;
 
+        std::deque<int> xdn_decode_up_queue;
+
         double timestamp = in.nextDouble(); //printed with 9 decimal places
 
         while (timestamp >= -0.00001) {
@@ -418,6 +421,7 @@ int main() {
                     long long size = in.nextLongLong();
                     std::string inference_stage = in.nextString();
                     int m = in.nextInt();
+                    std::set<int> d_proc_arrived;
                     for (int rit=0; rit<m; rit++) {
                         int request_id = in.nextInt(); //read request id
 
@@ -442,7 +446,7 @@ int main() {
                                 remote_queues[remote][prefill_proc_queue].push_back(request_id);
                             }
                             if (inference_stage[0] == 'D') {
-                                
+                                d_proc_arrived.insert(request_id);
                                 remote_queues[remote][decode_proc_queue].push_back(request_id);
                             }
                         } else {
@@ -460,6 +464,17 @@ int main() {
                             }
                         }
 
+                    }
+
+                    if (!d_proc_arrived.empty()) {
+                        while (m > 0) {
+                            int request_id = xdn_decode_up_queue[0];
+                            xdn_decode_up_queue.pop_front();
+                            if (d_proc_arrived.count(request_id) == 0) {
+                                throw std::runtime_error("something went wrong");
+                            }
+                            m--;
+                        }
                     }
                     
                 } else if (eventType[0] == 'F') {
@@ -485,14 +500,63 @@ int main() {
                 }
             }
 
+            std::vector<bool> skip_cloud(K, false);
+
             for (int cid=0; cid<K; cid++) {
                 if (cloud_idle[cid]) {
-                    for (int q_id=0; q_id<2; q_id++) {
+                    if (!remote_queues[cid][0].empty()) {
+                        assignments++;
+                        continue;
+                    }
+
+                    if (remote_queues[cid][1].empty()) {
+                        continue;
+                    }
+
+                    int pending_count = 0;
+                    double arrival_ts = 0.0;
+                    for (int elem_id=0; elem_id<xdn_decode_up_queue.size(); elem_id++) {
+                        int request_id = xdn_decode_up_queue[elem_id];
+                        if (assigned_remote[request_id] != cid) {
+                            continue;
+                        }
+                        if (pending_count == 0) {
+                            pending_count++;
+                            arrival_ts = xdn_time[request_id];
+                        } else {
+                            if (abs(xdn_time[request_id] - arrival_ts) > 1e-9) {
+                                break;
+                            }
+                            pending_count++;
+                        }
+                    }
+
+                    if (pending_count == 0) {
+                        assignments++;
+                        continue;
+                    }
+
+                    double first_ts = timestamp + (S + step_table[remote_queues[cid][1].size()][(int)TaskState::Decode_Post]);
+                    double second_ts = std::max(arrival_ts, first_ts) + (S + step_table[pending_count][(int)TaskState::Decode_Post]);
+                    first_ts = std::max(down_queue_busy_till, first_ts) + latency_in_ms + 8.0 * remote_queues[cid][1].size() * bytes_per_token / (bandwidth_gbps * 1000000.0);
+                    second_ts = std::max(first_ts, second_ts) + latency_in_ms + 8.0 * pending_count * bytes_per_token / (bandwidth_gbps * 1000000.0);
+
+                    double batch_ts = arrival_ts + (S + step_table[remote_queues[cid][1].size() + pending_count][(int)TaskState::Decode_Post]);
+                    batch_ts += latency_in_ms + 8.0 * (remote_queues[cid][1].size() + pending_count) * bytes_per_token / (bandwidth_gbps * 1000000.0);
+
+                    if (batch_ts < second_ts + 100000 || true) {
+                        skip_cloud[cid] = true;
+                    } else {
+                        assignments++;
+                    }
+
+
+                    /*for (int q_id=0; q_id<2; q_id++) {
                         if (!remote_queues[cid][q_id].empty()) {
                             assignments++;
                             break;
                         }
-                    }
+                    }*/
                 }
             }
 
@@ -508,7 +572,12 @@ int main() {
             std::printf("%d\n", assignments);
             if (edge_idle) {
 
-                for (int q_id=0; q_id<4; q_id++) {
+                for (int qi_id=0; qi_id<4; qi_id++) {
+                    int q_id = qi_id;
+                    if (q_id == 3)
+                        q_id = 2;
+                    else if (q_id == 2)
+                        q_id = 3;
                     if (!edge_queues[q_id].empty()) {
                         
                         if (q_id == 0) {
@@ -529,7 +598,8 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Post];
                         } else if (q_id == 2) { // batch everything
                             // why negative 1 is here
-                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            //int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            int chosen = edge_queues[q_id].size();
                             std::printf("E D PRE -1 %d", chosen);
                             std::vector<int> remote_sizes(K, 0);
                             std::vector<double> delivery_time(K, 0);
@@ -550,6 +620,11 @@ int main() {
                                 delivery_time[remote_id] = std::max(task_done_time, up_queue_busy_till) +
                                                             latency_in_ms + 8.0 * remote_sizes[remote_id] * bytes_per_token / (bandwidth_gbps * 1000000.0);
                                 up_queue_busy_till = delivery_time[remote_id];
+                                for (int elem_id=0; elem_id<chosen; elem_id++) {
+                                    if (assigned_remote[edge_queues[q_id][elem_id]] == remote_id) {
+                                        xdn_decode_up_queue.push_back(edge_queues[q_id][elem_id]);
+                                    }
+                                }
                             }
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
@@ -565,7 +640,8 @@ int main() {
                                 chosen--;
                             }
                         } else if (q_id == 3) {
-                            int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            //int chosen = d_pre_two_batch[edge_queues[q_id].size()];
+                            int chosen = edge_queues[q_id].size();
                             std::printf("E D POST -1 %d", chosen);
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
                                 int request_id = edge_queues[q_id][elem_id];
@@ -593,6 +669,9 @@ int main() {
                 if (!cloud_idle[cid]) {
                     continue;
                 }
+                if (skip_cloud[cid]) {
+                    continue;
+                }
 
                 for (int q_id=0; q_id<2; q_id++) {
                     if (!remote_queues[cid][q_id].empty()) {
@@ -604,7 +683,8 @@ int main() {
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Proc];
                             bytes_moved[request_id] = ((long long)l_in[request_id] ) * bytes_per_token;
                         } else {
-                            int chosen = d_pre_two_batch[remote_queues[cid][q_id].size()];
+                            //int chosen = d_pre_two_batch[remote_queues[cid][q_id].size()];
+                            int chosen = remote_queues[cid][q_id].size();
                             std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
