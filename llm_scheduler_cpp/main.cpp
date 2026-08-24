@@ -573,7 +573,7 @@ int main() {
                                 int current_active = ++current_remote_requests[assigned_remote[edge_queues[q_id][elem_id]]];
                                 if (current_active * factor >= remote_requests[assigned_remote[edge_queues[q_id][elem_id]]]) {
                                     if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] == 0) {
-                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = current_active;
+                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = 1000000;
                                     }
                                 }
                             }
@@ -641,7 +641,7 @@ int main() {
                                 int current_active = ++current_remote_requests[assigned_remote[edge_queues[q_id][elem_id]]];
                                 if (current_active * factor >= remote_requests[assigned_remote[edge_queues[q_id][elem_id]]]) {
                                     if (chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] == 0) {
-                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = current_active;
+                                        chosen_counts[assigned_remote[edge_queues[q_id][elem_id]]] = 1000000;
                                     }
                                 }
                             }
@@ -714,6 +714,7 @@ int main() {
                             while (chosen * factor < remote_requests[cid]) {
                                 chosen++;
                             }
+                            chosen = remote_queues[cid][q_id].size();
                             std::printf("C%d D PROC %d %d", cid, cid, chosen);
 
                             for (int elem_id=0; elem_id<chosen; elem_id++) {
