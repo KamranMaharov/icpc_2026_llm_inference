@@ -297,7 +297,6 @@ int main() {
         std::vector<bool> cloud_idle(K, true);
         std::vector<int> remote_requests(K, 0);
         std::vector<int> decode_requests(K, 0); //requests at decode stage per remote
-        int route_remote = 0;
 
         std::vector<int> assigned_remote(2000);
         std::vector<bool> is_request_done(2000, false);
@@ -549,10 +548,19 @@ int main() {
                         if (q_id == 0) {
                             int request_id = edge_queues[q_id][0];
                             edge_queues[q_id].pop_front();
-                            std::printf("E P PRE %d %d\n", route_remote, request_id);
+                            
+                            int min_requests = 3000;
+                            int route_remote = -1;
+                            for (int c_id=0; c_id<K; c_id++) {
+                                if (remote_requests[c_id] < min_requests) {
+                                    min_requests = remote_requests[c_id];
+                                    route_remote = c_id;
+                                }
+                            }
                             assigned_remote[request_id] = route_remote;
                             remote_requests[route_remote]++;
-                            route_remote = (route_remote + 1) % K;
+                            std::printf("E P PRE %d %d\n", route_remote, request_id);
+                            
                             tdn_time[request_id] = timestamp + S + step_table[l_in[request_id]][(int)TaskState::Prefill_Pre];
                             //TODO: check the case that up_queue_busy_till can be greater than tdn_time[request_id]
                             xdn_time[request_id] = std::max(tdn_time[request_id], up_queue_busy_till) + latency_in_ms + 8.0 * l_in[request_id] * bytes_per_token / (bandwidth_gbps * 1000000.0);
