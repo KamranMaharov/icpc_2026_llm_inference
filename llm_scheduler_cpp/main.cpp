@@ -501,7 +501,7 @@ int main() {
                         }
                         bool process = false;
                         for (int c_id=0; c_id<K; c_id++) {
-                            if (req_counts[c_id] > 0 && req_counts[c_id] >= decode_requests[c_id] / 2) {
+                            if (req_counts[c_id] > 0 && req_counts[c_id] == decode_requests[c_id]) {
                                 process = true;
                             }
                         }
@@ -571,8 +571,10 @@ int main() {
                             }
                             std::vector<bool> process(K, false);
                             for (int c_id=0; c_id<K; c_id++) {
-                                if (req_counts[c_id] >= decode_requests[c_id] / 2) {
+                                if (req_counts[c_id] == decode_requests[c_id]) {
                                     process[c_id] = true;
+
+                                   
                                 }
                             }
 
